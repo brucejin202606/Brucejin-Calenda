@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我的每日日历记事本</title>
+    <link href='https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css' rel='stylesheet' />
+    <script src='https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js'></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f0f2f5;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            color: #1a1a1a;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+        .sub {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        .calendar-container {
+            margin-bottom: 30px;
+        }
+        .todo-section {
+            background: #f8f9fa;
+            border-radius: 16px;
+            padding: 20px;
+            margin-top: 20px;
+        }
+        .todo-section h2 {
+            font-size: 20px;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .event-list {
+            min-height: 200px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .event-item {
+            background: white;
+            padding: 12px 15px;
+            margin: 8px 0;
+            border-radius: 12px;
+            border-left: 4px solid #0066cc;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .event-date { font-weight: 600; color: #0066cc; font-size: 13px; }
+        .event-title { font-size: 15px; color: #333; flex: 1; margin-left: 12px; }
+        .delete-btn {
+            background: #ff4757;
+            color: white;
+            border: none;
+            padding: 4px 12px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .delete-btn:hover { background: #e03a48; }
+        .add-form {
+            display: flex;
+            gap: 12px;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+        .add-form input {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 12px;
+            font-size: 14px;
+        }
+        .add-form button {
+            background: #0066cc;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 12px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .add-form button:hover { background: #0052a3; }
+        .empty-tip {
+            text-align: center;
+            color: #999;
+            padding: 40px;
+        }
+        footer {
+            text-align: center;
+            margin-top: 30px;
+            color: #aaa;
+            font-size: 12px;
+        }
+        @media (max-width: 700px) {
+            .container { padding: 15px; }
+            h1 { font-size: 22px; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>📅 我的每日日历记事本</h1>
+    <div class="sub">点击日历上的任意日期 → 添加当天要记录的事情</div>
+
+    <div class="calendar-container">
+        <div id="calendar"></div>
+    </div>
+
+    <div class="todo-section">
+        <h2>📝 所有记录的事情</h2>
+        <div class="event-list" id="eventList">
+            <div class="empty-tip">✨ 暂无记录，点击日历添加吧</div>
+        </div>
+
+        <div class="add-form">
+            <input type="date" id="newDate" />
+            <input type="text" id="newText" placeholder="例如：完成项目方案、去健身房..." />
+            <button onclick="addNewEvent()">➕ 添加记录</button>
+        </div>
+    </div>
+    <footer>
+        💾 所有数据自动保存在你的浏览器中，刷新不会丢失
+    </footer>
+</div>
+
+<script>
+    // ---------- 数据存储 ----------
+    let events = [];   // 格式: { date: "2025-05-20", title: "完成报告" }
+    
+    // 从浏览器本地加载
+    const saved = localStorage.getItem('my_daily_calendar');
+    if (saved) {
+        events = JSON.parse(saved);
+    }
+    
+    // 保存到本地
+    function saveEvents() {
+        localStorage.setItem('my_daily_calendar', JSON.stringify(events));
+        renderEventList();     // 刷新右侧列表
+        if (calendar) {
+            calendar.refetchEvents();  // 刷新日历上的点
+        }
+    }
+    
+    // 显示右侧所有记录（按日期排序）
+    function renderEventList() {
+        const container = document.getElementById('eventList');
+        if (!events.length) {
+            container.innerHTML = '<div class="empty-tip">✨ 暂无记录，点击日历添加吧</div>';
+            return;
+        }
+        // 按日期从近到远排序
+        const sorted = [...events].sort((a,b) => b.date.localeCompare(a.date));
+        container.innerHTML = sorted.map((ev, idx) => `
+            <div class="event-item">
+                <span class="event-date">📆 ${ev.date}</span>
+                <span class="event-title">${escapeHtml(ev.title)}</span>
+                <button class="delete-btn" onclick="deleteEvent(${idx})">删除</button>
+            </div>
+        `).join('');
+    }
+    
+    // 删除某一条记录（注意：用原始索引可能出错，改用按id方式，简化：用 date+title 删除不严谨，最稳的是给每个事件加唯一id）
+    // 改进：每次删除时，根据事件内容删除第一个匹配的。更简单靠谱：
+    function deleteEventByContent(date, title) {
+        const index = events.findIndex(ev => ev.date === date && ev.title === title);
+        if (index !== -1) {
+            events.splice(index, 1);
+            saveEvents();
+        }
+    }
+    
+    // 因为 onclick 里直接传字符串可能会转义，这里统一处理
+    function deleteEvent(date, title) {
+        if (confirm(`删除「${title}」这条记录吗？`)) {
+            const index = events.findIndex(ev => ev.date === date && ev.title === title);
+            if (index !== -1) {
+                events.splice(index, 1);
+                saveEvents();
+            }
+        }
+    }
+    
+    // 添加新记录
+    function addNewEvent() {
+        const dateInput = document.getElementById('newDate');
+        const textInput = document.getElementById('newText');
+        const date = dateInput.value;
+        const title = textInput.value.trim();
+        
+        if (!date) {
+            alert('请选择日期');
+            return;
+        }
+        if (!title) {
+            alert('请写具体的事情');
+            return;
+        }
+        
+        events.push({ date: date, title: title });
+        saveEvents();
+        
+        // 清空输入框
+        textInput.value = '';
+        dateInput.value = '';
+        
+        alert('✅ 已记录到日历！');
+    }
+    
+    // 防止XSS攻击
+    function escapeHtml(str) {
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+    
+    // ---------- 初始化日历 ----------
+    let calendar;
+    
+    document.addEventListener('DOMContentLoaded', function() {
+        const calendarEl = document.getElementById('calendar');
+        calendar = new FullCalendar.Calendar(calendarEl, {
+            initialView: 'dayGridMonth',
+            locale: 'zh-cn',
+            headerToolbar: {
+                left: 'prev,next today',
+                center: 'title',
+                right: 'dayGridMonth,dayGridWeek'
+            },
+            height: 'auto',
+            selectable: true,
+            // 点击日期 -> 弹窗添加事项
+            dateClick: function(info) {
+                const userText = prompt(`📌 在 ${info.dateStr} 记录什么事情？`, "");
+                if (userText && userText.trim()) {
+                    events.push({
+                        date: info.dateStr,
+                        title: userText.trim()
+                    });
+                    saveEvents();
+                    alert('✅ 已记录！');
+                }
+            },
+            // 显示已有记录的小圆点
+            events: events.map(ev => ({
+                title: ev.title,
+                start: ev.date,
+                allDay: true,
+                display: 'list-item'
+            }))
+        });
+        calendar.render();
+        renderEventList();
+    });
+    
+    // 让全局函数可用（因为onclick会调用）
+    window.deleteEvent = deleteEvent;
+    window.addNewEvent = addNewEvent;
+</script>
+</body>
+</html>
